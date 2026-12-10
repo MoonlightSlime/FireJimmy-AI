@@ -71,7 +71,7 @@ ipcMain.handle("firejimmy:model:start", async (_event, options) => {
   if (options.useGPU !== false) args.push("--device", "Vulkan0");
   serverProcess = spawn(binary, args, {
     cwd: dirname(binary),
-    env: { ...process.env, LD_LIBRARY_PATH: [dirname(binary), process.env.LD_LIBRARY_PATH].filter(Boolean).join(":") },
+    env: { ...process.env, GGML_BACKEND_PATH: dirname(binary), LD_LIBRARY_PATH: [dirname(binary), process.env.LD_LIBRARY_PATH].filter(Boolean).join(":") },
     stdio: ["ignore", "pipe", "pipe"]
   });
   let stderr = "";
