@@ -74,6 +74,12 @@ main = main.replace(gpuBlock, desktopGpuBlock);
 main = main.replaceAll("WebGPU requested; Wllama manages supported layer offload, but actual GPU layer use is not reported", "Vulkan acceleration requested through llama.cpp");
 main = main.replaceAll("WebGPU requested, but no adapter is available; CPU-only mode will be used", "Vulkan acceleration unavailable; CPU-only mode will be used");
 main = main.replaceAll("WebGPU adapter", "GPU adapter");
+const wasmStart = '  setLoadStage("Checking WebAssembly builds…");';
+const wasmEnd = '  await withinDeadline(wasmPreflightPromise, "WebAssembly checks");';
+if (!main.includes(wasmStart) || !main.includes(wasmEnd)) throw new Error("Could not locate WebAssembly preflight section.");
+main = main.replace(wasmStart, '  if (window.fireJimmyDesktop) {\n    addDiagnostic("WebAssembly preflight", "Skipped; native llama.cpp backend");\n  } else {\n' + wasmStart);
+main = main.replace(wasmEnd, wasmEnd + '\n  }');
+
 await writeFile(mainPath, main);
 
 const htmlPath = new URL("../Frontend/index.html", import.meta.url);
@@ -81,8 +87,9 @@ let html = await readFile(htmlPath, "utf8");
 html = html.replace("Use GPU acceleration (WebGPU)", "Use GPU acceleration (Vulkan)");
 html = html.replace("WebGPU is optional and disabled by default.", "Vulkan acceleration uses your system GPU driver. Restart FireJimmy after changing it.");
 html = html.replace("Your browser controls file access; Jimmy can't open Downloads automatically.", "Choose a local GGUF file to load it into FireJimmy.");
-html = html.replace("<title>Jimmy</title>", "<title>FireJimmy</title>");
+html = html.replace("<title>Jimmy v%APP_VERSION%</title>", "<title>FireJimmy v%APP_VERSION%</title>");
 html = html.replace("<h1>Jimmy ", "<h1>FireJimmy ");
+html = html.replace("connect-src 'self' data: blob:;", "connect-src 'self' data: blob: http://127.0.0.1:*;");
 html = html.replace("Hello. I am Jimmy.", "Hello. I am FireJimmy.");
 html = html.replace("Build with Jimmy.", "Build with FireJimmy.");
 await writeFile(htmlPath, html);
