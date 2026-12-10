@@ -1,0 +1,71 @@
+name: Build FireJimmy AppImage
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "desktop/**"
+      - "scripts/**"
+      - "package.json"
+      - ".github/workflows/build-appimage.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  appimage:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Check out FireJimmy
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake git ninja-build pkg-config libvulkan-dev glslc libxkbcommon-dev libwayland-dev libx11-dev libx11-xcb-dev libxcb1-dev libxcb-randr0-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcb-cursor-dev libxcb-keysyms1-dev libxcb-icccm4-dev libxcb-image0-dev libxcb-util-dev libxcb-xinerama0-dev libxcb-xkb-dev libxext-dev libxfixes-dev libxi-dev libxrender-dev libxtst-dev libatspi2.0-0 libnss3 libgtk-3-0 libasound2t64 fuse libfuse2t64
+
+      - name: Build llama.cpp with Vulkan
+        run: |
+          git clone --depth 1 https://github.com/ggml-org/llama.cpp.git /tmp/llama.cpp
+          cmake -S /tmp/llama.cpp -B /tmp/llama.cpp/build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DGGML_VULKAN=ON \
+            -DLLAMA_BUILD_SERVER=ON \
+            -DLLAMA_BUILD_TESTS=OFF \
+            -DLLAMA_BUILD_EXAMPLES=OFF
+          cmake --build /tmp/llama.cpp/build --config Release --target llama-server -j2
+          mkdir -p bin
+          cp /tmp/llama.cpp/build/bin/llama-server bin/
+          find /tmp/llama.cpp/build -name 'libggml*.so*' -o -name 'libllama*.so*' | while read f; do cp -L "$f" bin/; done
+          mkdir -p bin/ggml-vulkan
+          find /tmp/llama.cpp/build -name '*.spv' -exec cp {} bin/ggml-vulkan/ \; || true
+          chmod +x bin/llama-server
+          ldd bin/llama-server
+
+      - name: Check out current Jimmy Web frontend
+        uses: actions/checkout@v4
+        with:
+          repository: MiniLightSlime/Jimmy-AI-Web
+          ref: main
+          path: Frontend
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: Frontend/package-lock.json
+
+      - name: Build FireJimmy
+        run: |
+          npm install --no-audit --no-fund
+          npm run dist
+
+      - name: Upload AppImage
+        uses: actions/upload-artifact@v4
+        with:
+          name: FireJimmy-Linux-AppImage
+          path: release/*.AppImage
+          if-no-files-found: error
+          retention-days: 30
