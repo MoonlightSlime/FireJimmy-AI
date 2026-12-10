@@ -29,4 +29,4 @@ The desktop package uses the current `main` branch of Jimmy AI Web at build time
 
 ## License
 
-FireJimmy is distributed under GPL-3.0-or-later. Third-party engine and model licenses remain separate; model weights are not bundled.
+FireJimmy is distributed under GPL-3.0-only. Third-party engine and model licenses remain separate; model weights are not bundled.
