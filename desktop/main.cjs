@@ -1,23 +1,32 @@
-const { app, BrowserWindow, ipcMain, dialog, shell } = require("electron");
+const { app, BrowserWindow, ipcMain, shell } = require("electron");
 const { spawn } = require("node:child_process");
 const { createServer } = require("node:net");
 const { join, dirname } = require("node:path");
 const { existsSync } = require("node:fs");
+const os = require("node:os");
 
 let mainWindow;
 let serverProcess = null;
 let serverPort = null;
-let serverReady = false;
 
 function findServerBinary() {
-  const name = "llama-server";
   const candidates = [
-    join(process.resourcesPath, "engine", name),
-    join(__dirname, "..", "bin", name),
-    join(app.getAppPath(), "bin", name)
+    join(process.resourcesPath, "engine", "llama-server"),
+    join(__dirname, "..", "bin", "llama-server"),
+    join(app.getAppPath(), "bin", "llama-server")
   ];
   return candidates.find(path => existsSync(path));
 }
+
+function getHardwareInfo() {
+  return {
+    cores: os.availableParallelism?.() || os.cpus().length,
+    memoryBytes: os.totalmem(),
+    platform: process.platform,
+    arch: process.arch
+  };
+}
+ipcMain.on("firejimmy:hardware:sync", event => { event.returnValue = getHardwareInfo(); });
 
 function reservePort() {
   return new Promise((resolve, reject) => {
@@ -43,13 +52,6 @@ async function waitForServer(port, child, timeoutMs = 120000) {
   throw new Error("The local model server did not become ready within two minutes.");
 }
 
-ipcMain.handle("firejimmy:hardware", () => ({
-  cores: require("node:os").availableParallelism?.() || require("node:os").cpus().length,
-  memoryBytes: require("node:os").totalmem(),
-  platform: process.platform,
-  arch: process.arch
-}));
-
 ipcMain.handle("firejimmy:model:start", async (_event, options) => {
   if (serverProcess) await stopServer();
   const binary = findServerBinary();
@@ -57,19 +59,14 @@ ipcMain.handle("firejimmy:model:start", async (_event, options) => {
   const modelPath = String(options?.modelPath || "");
   if (!modelPath || !existsSync(modelPath)) throw new Error("The selected GGUF file could not be accessed.");
   serverPort = await reservePort();
-
   const args = [
-    "--model", modelPath,
-    "--host", "127.0.0.1",
-    "--port", String(serverPort),
+    "--model", modelPath, "--host", "127.0.0.1", "--port", String(serverPort),
     "--ctx-size", String(Math.max(512, Number(options.n_ctx) || 4096)),
     "--batch-size", String(Math.max(32, Number(options.n_batch) || 256)),
     "--ubatch-size", String(Math.max(16, Number(options.n_ubatch) || 128)),
     "--threads", String(Math.max(1, Number(options.n_threads) || 1)),
-    "--cache-type-k", "q8_0",
-    "--cache-type-v", "q8_0",
-    "--flash-attn", "on",
-    "--n-gpu-layers", options.useGPU === false ? "0" : "999"
+    "--cache-type-k", "q8_0", "--cache-type-v", "q8_0",
+    "--flash-attn", "on", "--n-gpu-layers", options.useGPU === false ? "0" : "999"
   ];
   if (options.useGPU !== false) args.push("--device", "Vulkan0");
   serverProcess = spawn(binary, args, {
@@ -79,10 +76,9 @@ ipcMain.handle("firejimmy:model:start", async (_event, options) => {
   });
   let stderr = "";
   serverProcess.stderr.on("data", chunk => { stderr = (stderr + chunk.toString()).slice(-12000); });
-  serverProcess.on("exit", () => { serverReady = false; });
+  serverProcess.on("exit", () => { serverPort = null; });
   try {
     await waitForServer(serverPort, serverProcess);
-    serverReady = true;
     return { baseUrl: `http://127.0.0.1:${serverPort}`, backend: options.useGPU === false ? "CPU" : "Vulkan" };
   } catch (error) {
     await stopServer();
@@ -91,11 +87,9 @@ ipcMain.handle("firejimmy:model:start", async (_event, options) => {
 });
 
 ipcMain.handle("firejimmy:model:stop", stopServer);
-
 async function stopServer() {
   const child = serverProcess;
   serverProcess = null;
-  serverReady = false;
   serverPort = null;
   if (!child || child.exitCode !== null) return true;
   child.kill("SIGTERM");
@@ -109,17 +103,11 @@ async function stopServer() {
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 1280,
-    height: 850,
-    minWidth: 760,
-    minHeight: 600,
-    backgroundColor: "#080d16",
-    title: "FireJimmy",
+    width: 1280, height: 850, minWidth: 760, minHeight: 600,
+    backgroundColor: "#080d16", title: "FireJimmy",
     webPreferences: {
       preload: join(__dirname, "preload.cjs"),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true
+      contextIsolation: true, nodeIntegration: false, sandbox: true
     }
   });
   mainWindow.loadFile(join(__dirname, "..", "Frontend", "dist", "index.html"));
