@@ -1,0 +1,34 @@
+{
+  "name": "firejimmy",
+  "version": "0.1.0",
+  "private": true,
+  "description": "FireJimmy Linux desktop AI assistant",
+  "main": "desktop/main.cjs",
+  "scripts": {
+    "prepare:frontend": "node scripts/prepare-desktop.mjs",
+    "build:frontend": "npm --prefix Frontend ci && npm --prefix Frontend run patch:wllama-worker && npm --prefix Frontend run prepare:runtime && npm --prefix Frontend run build",
+    "dist": "npm run prepare:frontend && npm run build:frontend && electron-builder --linux AppImage"
+  },
+  "devDependencies": {
+    "electron": "latest",
+    "electron-builder": "latest"
+  },
+  "build": {
+    "appId": "org.moonlightslime.firejimmy",
+    "productName": "FireJimmy",
+    "directories": { "output": "release" },
+    "files": [
+      "desktop/**/*",
+      "Frontend/dist/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      { "from": "bin", "to": "engine", "filter": ["llama-server", "*.so*", "ggml-vulkan/*.spv"] }
+    ],
+    "linux": {
+      "target": ["AppImage"],
+      "category": "Utility",
+      "executableName": "firejimmy"
+    }
+  }
+}
