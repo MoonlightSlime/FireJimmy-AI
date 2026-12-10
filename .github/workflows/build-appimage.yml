@@ -43,7 +43,7 @@ jobs:
           cmake --build /tmp/llama.cpp/build --config Release --target llama-server -j2
           mkdir -p bin
           cp /tmp/llama.cpp/build/bin/llama-server bin/
-          find /tmp/llama.cpp/build -name 'libggml*.so*' -o -name 'libllama*.so*' | while read f; do cp -L "$f" bin/; done
+          find /tmp/llama.cpp/build -name 'lib*.so*' | while read f; do cp -L "$f" bin/; done
           mkdir -p bin/ggml-vulkan
           find /tmp/llama.cpp/build -name '*.spv' -exec cp {} bin/ggml-vulkan/ \; || true
           chmod +x bin/llama-server
