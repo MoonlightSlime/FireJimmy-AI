@@ -1,9 +1,6 @@
 // Wllama-compatible adapter backed by the local llama.cpp HTTP server.
 export class Wllama {
-  constructor() {
-    this.baseUrl = null;
-    this.controller = null;
-  }
+  constructor() { this.baseUrl = null; }
 
   setCompat() {}
 
@@ -52,36 +49,32 @@ export class Wllama {
       const detail = await response.text().catch(() => "");
       throw new Error("Local inference failed (" + response.status + "): " + detail.slice(0, 1200));
     }
-    return this.#readSSE(response.body, abortSignal);
+    return this.#readSSE(response.body);
   }
 
-  async *#readSSE(stream, signal) {
+  async *#readSSE(stream) {
     const reader = stream.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
     try {
       while (true) {
-        if (signal?.aborted) throw new DOMException("Generation stopped.", "AbortError");
         const { value, done } = await reader.read();
         buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
-        const events = buffer.split("\n\n");
+        const events = buffer.split(/\r?\n\r?\n/);
         buffer = events.pop() || "";
         for (const event of events) {
-          for (const line of event.split("\n")) {
+          for (const line of event.split(/\r?\n/)) {
             if (!line.startsWith("data:")) continue;
             const data = line.slice(5).trim();
             if (!data || data === "[DONE]") continue;
-            const parsed = JSON.parse(data);
-            const choice = parsed.choices?.[0];
-            if (choice?.delta?.content) yield { content: choice.delta.content };
-            if (choice?.finish_reason) yield { stop: choice.finish_reason };
-            if (parsed.usage) yield { usage: {
-              promptTokens: parsed.usage.prompt_tokens,
-              completionTokens: parsed.usage.completion_tokens
-            }};
+            yield JSON.parse(data);
           }
         }
         if (done) break;
+      }
+      if (buffer.startsWith("data:")) {
+        const data = buffer.slice(5).trim();
+        if (data && data !== "[DONE]") yield JSON.parse(data);
       }
     } finally {
       reader.releaseLock();
