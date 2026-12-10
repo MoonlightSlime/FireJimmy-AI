@@ -66,7 +66,7 @@ ipcMain.handle("firejimmy:model:start", async (_event, options) => {
     "--ubatch-size", String(Math.max(16, Number(options.n_ubatch) || 128)),
     "--threads", String(Math.max(1, Number(options.n_threads) || 1)),
     "--cache-type-k", "q8_0", "--cache-type-v", "q8_0",
-    "--flash-attn", "on", "--cors", "--n-gpu-layers", options.useGPU === false ? "0" : "999"
+    "--flash-attn", "on", "--cors", "--no-webui", "--n-gpu-layers", options.useGPU === false ? "0" : "999"
   ];
   if (options.useGPU !== false) args.push("--device", "Vulkan0");
   serverProcess = spawn(binary, args, {
