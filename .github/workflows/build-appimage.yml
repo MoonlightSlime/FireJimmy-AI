@@ -10,6 +10,10 @@ on:
       - "package.json"
       - ".github/workflows/build-appimage.yml"
 
+concurrency:
+  group: firejimmy-appimage-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
