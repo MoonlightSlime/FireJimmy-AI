@@ -81,7 +81,10 @@ let html = await readFile(htmlPath, "utf8");
 html = html.replace("Use GPU acceleration (WebGPU)", "Use GPU acceleration (Vulkan)");
 html = html.replace("WebGPU is optional and disabled by default.", "Vulkan acceleration uses your system GPU driver. Restart FireJimmy after changing it.");
 html = html.replace("Your browser controls file access; Jimmy can't open Downloads automatically.", "Choose a local GGUF file to load it into FireJimmy.");
-html = html.replaceAll("Jimmy", "FireJimmy");
+html = html.replace("<title>Jimmy</title>", "<title>FireJimmy</title>");
+html = html.replace("<h1>Jimmy ", "<h1>FireJimmy ");
+html = html.replace("Hello. I am Jimmy.", "Hello. I am FireJimmy.");
+html = html.replace("Build with Jimmy.", "Build with FireJimmy.");
 await writeFile(htmlPath, html);
 
 const hardware = await readFile(new URL("../desktop/preload.cjs", import.meta.url), "utf8");
