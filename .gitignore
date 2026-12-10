@@ -1,0 +1,8 @@
+node_modules/
+Frontend/
+bin/
+release/
+dist/
+*.AppImage
+*.log
+.DS_Store
