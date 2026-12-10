@@ -1,0 +1,138 @@
+const { app, BrowserWindow, ipcMain, dialog, shell } = require("electron");
+const { spawn } = require("node:child_process");
+const { createServer } = require("node:net");
+const { join, dirname } = require("node:path");
+const { existsSync } = require("node:fs");
+
+let mainWindow;
+let serverProcess = null;
+let serverPort = null;
+let serverReady = false;
+
+function findServerBinary() {
+  const name = "llama-server";
+  const candidates = [
+    join(process.resourcesPath, "engine", name),
+    join(__dirname, "..", "bin", name),
+    join(app.getAppPath(), "bin", name)
+  ];
+  return candidates.find(path => existsSync(path));
+}
+
+function reservePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const port = server.address().port;
+      server.close(error => error ? reject(error) : resolve(port));
+    });
+  });
+}
+
+async function waitForServer(port, child, timeoutMs = 120000) {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    if (child.exitCode !== null || child.signalCode) throw new Error("llama-server exited before becoming ready.");
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1500) });
+      if (response.ok) return;
+    } catch {}
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  throw new Error("The local model server did not become ready within two minutes.");
+}
+
+ipcMain.handle("firejimmy:hardware", () => ({
+  cores: require("node:os").availableParallelism?.() || require("node:os").cpus().length,
+  memoryBytes: require("node:os").totalmem(),
+  platform: process.platform,
+  arch: process.arch
+}));
+
+ipcMain.handle("firejimmy:model:start", async (_event, options) => {
+  if (serverProcess) await stopServer();
+  const binary = findServerBinary();
+  if (!binary) throw new Error("The bundled llama-server executable is missing.");
+  const modelPath = String(options?.modelPath || "");
+  if (!modelPath || !existsSync(modelPath)) throw new Error("The selected GGUF file could not be accessed.");
+  serverPort = await reservePort();
+
+  const args = [
+    "--model", modelPath,
+    "--host", "127.0.0.1",
+    "--port", String(serverPort),
+    "--ctx-size", String(Math.max(512, Number(options.n_ctx) || 4096)),
+    "--batch-size", String(Math.max(32, Number(options.n_batch) || 256)),
+    "--ubatch-size", String(Math.max(16, Number(options.n_ubatch) || 128)),
+    "--threads", String(Math.max(1, Number(options.n_threads) || 1)),
+    "--cache-type-k", "q8_0",
+    "--cache-type-v", "q8_0",
+    "--flash-attn", "on",
+    "--n-gpu-layers", options.useGPU === false ? "0" : "999"
+  ];
+  if (options.useGPU !== false) args.push("--device", "Vulkan0");
+  serverProcess = spawn(binary, args, {
+    cwd: dirname(binary),
+    env: { ...process.env, LD_LIBRARY_PATH: [dirname(binary), process.env.LD_LIBRARY_PATH].filter(Boolean).join(":") },
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  let stderr = "";
+  serverProcess.stderr.on("data", chunk => { stderr = (stderr + chunk.toString()).slice(-12000); });
+  serverProcess.on("exit", () => { serverReady = false; });
+  try {
+    await waitForServer(serverPort, serverProcess);
+    serverReady = true;
+    return { baseUrl: `http://127.0.0.1:${serverPort}`, backend: options.useGPU === false ? "CPU" : "Vulkan" };
+  } catch (error) {
+    await stopServer();
+    throw new Error(error.message + (stderr ? "\n" + stderr.slice(-3000) : ""));
+  }
+});
+
+ipcMain.handle("firejimmy:model:stop", stopServer);
+
+async function stopServer() {
+  const child = serverProcess;
+  serverProcess = null;
+  serverReady = false;
+  serverPort = null;
+  if (!child || child.exitCode !== null) return true;
+  child.kill("SIGTERM");
+  await Promise.race([
+    new Promise(resolve => child.once("exit", resolve)),
+    new Promise(resolve => setTimeout(resolve, 4000))
+  ]);
+  if (child.exitCode === null) child.kill("SIGKILL");
+  return true;
+}
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1280,
+    height: 850,
+    minWidth: 760,
+    minHeight: 600,
+    backgroundColor: "#080d16",
+    title: "FireJimmy",
+    webPreferences: {
+      preload: join(__dirname, "preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  });
+  mainWindow.loadFile(join(__dirname, "..", "Frontend", "dist", "index.html"));
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith("https://")) shell.openExternal(url);
+    return { action: "deny" };
+  });
+  mainWindow.on("closed", () => { mainWindow = null; });
+}
+
+app.whenReady().then(() => {
+  createWindow();
+  app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+});
+app.on("before-quit", () => { if (serverProcess) serverProcess.kill("SIGTERM"); });
+app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
