@@ -5,6 +5,75 @@ let main = await readFile(mainPath, "utf8");
 const original = 'import { Wllama } from "@wllama/wllama";';
 if (!main.includes(original)) throw new Error("Could not find the expected Jimmy Wllama import; upstream source may have changed.");
 main = main.replace(original, 'import { Wllama } from "../../desktop/engine-adapter.js";');
+
+const hardwareBlock = `function detectHardwareProfile() {
+  const cores = Math.max(1, Number(navigator.hardwareConcurrency) || 2);
+  const memory = Number(navigator.deviceMemory);
+  const hasMemoryEstimate = Number.isFinite(memory) && memory > 0;
+  const multithreadingAvailable = Boolean(window.crossOriginIsolated && typeof SharedArrayBuffer === "function");
+  return {
+    cores,
+    memory: hasMemoryEstimate ? memory : null,
+    multithreadingAvailable
+  };
+}`;
+const desktopHardwareBlock = `function detectHardwareProfile() {
+  if (window.fireJimmyDesktop) {
+    const info = window.fireJimmyHardware || {};
+    const cores = Math.max(1, Number(info.cores) || 2);
+    const memory = Number(info.memoryBytes) > 0 ? Number(info.memoryBytes) / (1024 ** 3) : null;
+    return { cores, memory, multithreadingAvailable: true };
+  }
+  const cores = Math.max(1, Number(navigator.hardwareConcurrency) || 2);
+  const memory = Number(navigator.deviceMemory);
+  const hasMemoryEstimate = Number.isFinite(memory) && memory > 0;
+  const multithreadingAvailable = Boolean(window.crossOriginIsolated && typeof SharedArrayBuffer === "function");
+  return { cores, memory: hasMemoryEstimate ? memory : null, multithreadingAvailable };
+}`;
+if (!main.includes(hardwareBlock)) throw new Error("Could not locate Jimmy hardware detection block.");
+main = main.replace(hardwareBlock, desktopHardwareBlock);
+
+const migrationBlock = `function migrateGpuPreferenceToCpuDefault() {
+  try {
+    if (localStorage.getItem(GPU_DEFAULT_MIGRATION_KEY) === "complete") return;
+    // Existing installs may have saved GPU=true before CPU became the recommended default.
+    performanceSettings.useGPU = false;
+    localStorage.setItem(PERFORMANCE_STORAGE_KEY, JSON.stringify(performanceSettings));
+    localStorage.setItem(GPU_DEFAULT_MIGRATION_KEY, "complete");
+  } catch {
+    // Keep this session CPU-only even when browser storage is unavailable.
+    performanceSettings.useGPU = false;
+  }
+}`;
+const desktopMigrationBlock = `function migrateGpuPreferenceToCpuDefault() {
+  if (window.fireJimmyDesktop) {
+    performanceSettings.useGPU = true;
+    try { localStorage.setItem(PERFORMANCE_STORAGE_KEY, JSON.stringify(performanceSettings)); } catch {}
+    return;
+  }
+  try {
+    if (localStorage.getItem(GPU_DEFAULT_MIGRATION_KEY) === "complete") return;
+    performanceSettings.useGPU = false;
+    localStorage.setItem(PERFORMANCE_STORAGE_KEY, JSON.stringify(performanceSettings));
+    localStorage.setItem(GPU_DEFAULT_MIGRATION_KEY, "complete");
+  } catch {
+    performanceSettings.useGPU = false;
+  }
+}`;
+if (!main.includes(migrationBlock)) throw new Error("Could not locate GPU preference migration block.");
+main = main.replace(migrationBlock, desktopMigrationBlock);
+
+const gpuBlock = `  webGPUAdapterAvailable = false;
+  if (!performanceSettings.useGPU) {`;
+const desktopGpuBlock = `  webGPUAdapterAvailable = Boolean(window.fireJimmyDesktop && performanceSettings.useGPU);
+  if (window.fireJimmyDesktop) {
+    addDiagnostic("Vulkan adapter", webGPUAdapterAvailable ? "Native Vulkan engine requested" : "CPU inference selected");
+  } else if (!performanceSettings.useGPU) {`;
+if (!main.includes(gpuBlock)) throw new Error("Could not locate WebGPU preflight block.");
+main = main.replace(gpuBlock, desktopGpuBlock);
+main = main.replaceAll("WebGPU requested; Wllama manages supported layer offload, but actual GPU layer use is not reported", "Vulkan acceleration requested through llama.cpp");
+main = main.replaceAll("WebGPU requested, but no adapter is available; CPU-only mode will be used", "Vulkan acceleration unavailable; CPU-only mode will be used");
+main = main.replaceAll("WebGPU adapter", "GPU adapter");
 await writeFile(mainPath, main);
 
 const htmlPath = new URL("../Frontend/index.html", import.meta.url);
@@ -12,5 +81,8 @@ let html = await readFile(htmlPath, "utf8");
 html = html.replace("Use GPU acceleration (WebGPU)", "Use GPU acceleration (Vulkan)");
 html = html.replace("WebGPU is optional and disabled by default.", "Vulkan acceleration uses your system GPU driver. Restart FireJimmy after changing it.");
 html = html.replace("Your browser controls file access; Jimmy can't open Downloads automatically.", "Choose a local GGUF file to load it into FireJimmy.");
-html = html.replace("Jimmy", "FireJimmy");
+html = html.replaceAll("Jimmy", "FireJimmy");
 await writeFile(htmlPath, html);
+
+const hardware = await readFile(new URL("../desktop/preload.cjs", import.meta.url), "utf8");
+if (!hardware.includes("hardwareInfo")) throw new Error("Desktop preload bridge is missing hardware information.");
