@@ -123,7 +123,7 @@ async function launchServer(binary, options, useGPU) {
     "--ubatch-size", String(options.n_ubatch),
     "--threads", String(options.n_threads),
     "--cache-type-k", "q8_0", "--cache-type-v", "q8_0",
-    "--flash-attn", "on", "--no-webui", "--cors-origins", "null", "--no-cors-credentials",
+    "--flash-attn", "on", "--no-webui", "--cors-origins", "null", "--cors-headers", "Authorization,Content-Type", "--no-cors-credentials",
     "--n-gpu-layers", useGPU ? "999" : "0"
   ];
   if (useGPU) args.push("--device", "Vulkan0");
