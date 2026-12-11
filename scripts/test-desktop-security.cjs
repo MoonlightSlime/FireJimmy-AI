@@ -1,0 +1,18 @@
+const assert = require("node:assert/strict");
+const { isTrustedAppNavigation, isTrustedIpcSender } = require("../desktop/security.cjs");
+const appUrl = "file:///opt/firejimmy/Frontend/dist/index.html";
+const otherFile = "file:///home/user/private.txt";
+assert.equal(isTrustedAppNavigation(appUrl, appUrl), true);
+assert.equal(isTrustedAppNavigation(otherFile, appUrl), false);
+assert.equal(isTrustedAppNavigation("https://example.com/", appUrl), false);
+assert.equal(isTrustedAppNavigation(appUrl + "?redirect=1", appUrl), false);
+const webContents = {};
+const mainFrame = { url: appUrl };
+webContents.mainFrame = mainFrame;
+const mainWindow = { webContents };
+assert.equal(isTrustedIpcSender({ sender: webContents, senderFrame: mainFrame }, mainWindow, appUrl), true);
+assert.equal(isTrustedIpcSender({ sender: {}, senderFrame: mainFrame }, mainWindow, appUrl), false);
+assert.equal(isTrustedIpcSender({ sender: webContents, senderFrame: { url: appUrl } }, mainWindow, appUrl), false);
+assert.equal(isTrustedIpcSender({ sender: webContents, senderFrame: { url: otherFile } }, mainWindow, appUrl), false);
+assert.equal(isTrustedIpcSender({ sender: webContents, senderFrame: { url: appUrl } }, null, appUrl), false);
+console.log("Desktop security tests passed.");
