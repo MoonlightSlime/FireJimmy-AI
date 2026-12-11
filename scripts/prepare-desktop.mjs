@@ -133,7 +133,7 @@ await writeFile(mainPath, main);
 const htmlPath = new URL("../Frontend/index.html", import.meta.url);
 let html = await readFile(htmlPath, "utf8");
 html = html.replace("Use GPU acceleration (WebGPU)", "Use GPU acceleration (Vulkan)");
-html = html.replace("WebGPU is optional and disabled by default.", "Vulkan acceleration uses your system GPU driver. Restart FireJimmy after changing it.");
+html = html.replace("WebGPU is optional and disabled by default. Some integrated GPUs can be slower than CPU inference; restart Jimmy after changing it.", "Vulkan acceleration uses your system GPU driver; restart FireJimmy after changing it.");
 html = html.replace("Your browser controls file access; Jimmy can't open Downloads automatically.", "Choose a local GGUF file to load it into FireJimmy.");
 html = html.replace("<title>Jimmy v%APP_VERSION%</title>", "<title>FireJimmy v%APP_VERSION%</title>");
 html = html.replace("<h1>Jimmy ", "<h1>FireJimmy ");
