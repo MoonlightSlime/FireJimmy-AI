@@ -123,7 +123,7 @@ async function launchServer(binary, options, useGPU) {
     "--ubatch-size", String(options.n_ubatch),
     "--threads", String(options.n_threads),
     "--cache-type-k", "q8_0", "--cache-type-v", "q8_0",
-    "--flash-attn", "on", "--no-webui", "--cors-origins", "null", "--no-cors-credentials", "--api-key", apiKey,
+    "--flash-attn", "on", "--no-webui", "--cors-origins", "null", "--no-cors-credentials",
     "--n-gpu-layers", useGPU ? "999" : "0"
   ];
   if (useGPU) args.push("--device", "Vulkan0");
@@ -132,6 +132,7 @@ async function launchServer(binary, options, useGPU) {
     env: {
       ...process.env,
       GGML_BACKEND_PATH: dirname(binary),
+      LLAMA_API_KEY: apiKey,
       LD_LIBRARY_PATH: [dirname(binary), process.env.LD_LIBRARY_PATH].filter(Boolean).join(":")
     },
     stdio: ["ignore", "pipe", "pipe"]
