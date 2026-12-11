@@ -47,8 +47,15 @@ const migrationBlock = `function migrateGpuPreferenceToCpuDefault() {
 }`;
 const desktopMigrationBlock = `function migrateGpuPreferenceToCpuDefault() {
   if (window.fireJimmyDesktop) {
-    performanceSettings.useGPU = true;
-    try { localStorage.setItem(PERFORMANCE_STORAGE_KEY, JSON.stringify(performanceSettings)); } catch {}
+    try {
+      if (localStorage.getItem(GPU_DEFAULT_MIGRATION_KEY) !== "complete") {
+        performanceSettings.useGPU = true;
+        localStorage.setItem(PERFORMANCE_STORAGE_KEY, JSON.stringify(performanceSettings));
+        localStorage.setItem(GPU_DEFAULT_MIGRATION_KEY, "complete");
+      }
+    } catch {
+      performanceSettings.useGPU = true;
+    }
     return;
   }
   try {
