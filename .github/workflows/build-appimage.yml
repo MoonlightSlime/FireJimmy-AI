@@ -76,6 +76,14 @@ jobs:
           npm install --no-audit --no-fund
           npm run dist
 
+      - name: Upload generated npm lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: FireJimmy-NPM-Lockfile
+          path: package-lock.json
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Test real llama.cpp inference (CPU)
         timeout-minutes: 5
         run: |
