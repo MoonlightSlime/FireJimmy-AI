@@ -21,9 +21,7 @@ function findServerBinary() {
 function getHardwareInfo() {
   return {
     cores: os.availableParallelism?.() || os.cpus().length,
-    memoryBytes: os.totalmem(),
-    platform: process.platform,
-    arch: process.arch
+    memoryBytes: os.totalmem()
   };
 }
 ipcMain.on("firejimmy:hardware:sync", event => { event.returnValue = getHardwareInfo(); });
