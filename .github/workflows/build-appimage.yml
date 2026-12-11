@@ -29,11 +29,14 @@ jobs:
           wget -qO - https://packages.lunarg.com/lunarg-signing-key-pub.asc | sudo apt-key add -
           sudo wget -qO /etc/apt/sources.list.d/lunarg-vulkan-jammy.list https://packages.lunarg.com/vulkan/lunarg-vulkan-jammy.list
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake git ninja-build pkg-config libvulkan-dev vulkan-sdk spirv-headers libxkbcommon-dev libwayland-dev libx11-dev libx11-xcb-dev libxcb1-dev libxcb-randr0-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcb-cursor-dev libxcb-keysyms1-dev libxcb-icccm4-dev libxcb-image0-dev libxcb-util-dev libxcb-xinerama0-dev libxcb-xkb-dev libxext-dev libxfixes-dev libxi-dev libxrender-dev libxtst-dev libatspi2.0-0 libnss3 libgtk-3-0 libasound2 fuse libfuse2 xvfb
+          sudo apt-get install -y build-essential cmake git ninja-build pkg-config libvulkan-dev vulkan-sdk spirv-headers libxkbcommon-dev libwayland-dev libx11-dev libx11-xcb-dev libxcb1-dev libxcb-randr0-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcb-cursor-dev libxcb-keysyms1-dev libxcb-icccm4-dev libxcb-image0-dev libxcb-util-dev libxcb-xinerama0-dev libxcb-xkb-dev libxext-dev libxfixes-dev libxi-dev libxrender-dev libxtst-dev libatspi2.0-0 libnss3 libgtk-3-0 libasound2 fuse libfuse2 xvfb jq
 
-      - name: Build llama.cpp with Vulkan
+      - name: Build pinned llama.cpp revision with Vulkan
         run: |
-          git clone --depth 1 https://github.com/ggml-org/llama.cpp.git /tmp/llama.cpp
+          git init /tmp/llama.cpp
+          git -C /tmp/llama.cpp remote add origin https://github.com/ggml-org/llama.cpp.git
+          git -C /tmp/llama.cpp fetch --depth 1 origin 62e9a6c5690a52758c4c0e0ae2512b3f5ddb6d1c
+          git -C /tmp/llama.cpp checkout --detach FETCH_HEAD
           cmake -S /tmp/llama.cpp -B /tmp/llama.cpp/build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DGGML_VULKAN=ON \
@@ -47,27 +50,51 @@ jobs:
           chmod +x bin/llama-server
           ldd bin/llama-server
 
-      - name: Check out current Jimmy Web frontend
+      - name: Check out pinned Jimmy Web frontend
         uses: actions/checkout@v4
         with:
           repository: MiniLightSlime/Jimmy-AI-Web
-          ref: main
+          ref: a2b0126567c4cd0a13c3a81fb45760643c0ddcaa
           path: JimmyWeb
 
       - name: Prepare Jimmy frontend source
         run: |
           mkdir -p Frontend
           cp -a JimmyWeb/Frontend/. Frontend/
+          echo "Jimmy Web source commit: a2b0126567c4cd0a13c3a81fb45760643c0ddcaa" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
+      - name: Test desktop security policy
+        run: node scripts/test-desktop-security.cjs
+
       - name: Build FireJimmy
         run: |
           npm install --no-audit --no-fund
           npm run dist
+
+      - name: Test real llama.cpp inference (CPU)
+        timeout-minutes: 5
+        run: |
+          MODEL=/tmp/firejimmy-smoke-model.gguf
+          curl --fail --location --retry 3 --output "$MODEL" \
+            https://github.com/MiniLightSlime/Jimmy-AI-Web/releases/download/jimmy-models-v1/LFM2.5-350M-QAD-Q4_0.gguf
+          bin/llama-server --model "$MODEL" --host 127.0.0.1 --port 8088 --ctx-size 512 --n-gpu-layers 0 --no-webui > /tmp/firejimmy-inference.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 120); do
+            if curl --silent --fail http://127.0.0.1:8088/health >/dev/null; then break; fi
+            if ! kill -0 "$SERVER_PID" 2>/dev/null; then cat /tmp/firejimmy-inference.log; exit 1; fi
+            sleep 1
+          done
+          curl --fail --silent --show-error http://127.0.0.1:8088/completion \
+            -H 'Content-Type: application/json' \
+            -d '{"prompt":"2 + 2 =","n_predict":8,"temperature":0}' > /tmp/firejimmy-inference.json
+          python3 -c 'import json; d=json.load(open("/tmp/firejimmy-inference.json")); assert isinstance(d.get("content"), str) and d["content"].strip(), d'
+          echo "Native CPU inference passed." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Smoke test packaged desktop app
         run: |
