@@ -66,7 +66,7 @@ ipcMain.handle("firejimmy:model:start", async (_event, options) => {
     "--ubatch-size", String(Math.max(16, Number(options.n_ubatch) || 128)),
     "--threads", String(Math.max(1, Number(options.n_threads) || 1)),
     "--cache-type-k", "q8_0", "--cache-type-v", "q8_0",
-    "--flash-attn", "on", "--no-webui", "--n-gpu-layers", options.useGPU === false ? "0" : "999"
+    "--flash-attn", "on", "--no-webui", "--cors-origins", "null", "--no-cors-credentials", "--n-gpu-layers", options.useGPU === false ? "0" : "999"
   ];
   if (options.useGPU !== false) args.push("--device", "Vulkan0");
   serverProcess = spawn(binary, args, {
@@ -75,7 +75,9 @@ ipcMain.handle("firejimmy:model:start", async (_event, options) => {
     stdio: ["ignore", "pipe", "pipe"]
   });
   let stderr = "";
+  serverProcess.stdout.on("data", () => {});
   serverProcess.stderr.on("data", chunk => { stderr = (stderr + chunk.toString()).slice(-12000); });
+  serverProcess.on("error", error => { stderr = (stderr + error.message).slice(-12000); });
   serverProcess.on("exit", () => { serverPort = null; });
   try {
     await waitForServer(serverPort, serverProcess);
