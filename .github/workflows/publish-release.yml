@@ -1,6 +1,9 @@
 name: Publish FireJimmy Release
 
 on:
+  push:
+    paths:
+      - "release-now.txt"
   workflow_dispatch:
     inputs:
       tag:
