@@ -44,7 +44,6 @@ jobs:
           mkdir -p bin
           cp /tmp/llama.cpp/build/bin/llama-server bin/
           find /tmp/llama.cpp/build -name 'lib*.so*' | while read f; do cp -L "$f" bin/; done
-          mkdir -p bin/ggml-vulkan
           find /tmp/llama.cpp/build -name '*.spv' -exec cp {} bin/ggml-vulkan/ \; || true
           chmod +x bin/llama-server
           ldd bin/llama-server
@@ -60,8 +59,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: Frontend/package-lock.json
 
       - name: Build FireJimmy
         run: |
