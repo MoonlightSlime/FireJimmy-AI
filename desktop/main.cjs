@@ -42,6 +42,7 @@ function reservePort() {
 async function waitForServer(port, child, timeoutMs = 120000) {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
+    if (child.spawnError) throw new Error("llama-server could not be started: " + child.spawnError.message);
     if (child.exitCode !== null || child.signalCode) throw new Error("llama-server exited before becoming ready.");
     try {
       const response = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1500) });
@@ -77,7 +78,7 @@ ipcMain.handle("firejimmy:model:start", async (_event, options) => {
   let stderr = "";
   serverProcess.stdout.on("data", () => {});
   serverProcess.stderr.on("data", chunk => { stderr = (stderr + chunk.toString()).slice(-12000); });
-  serverProcess.on("error", error => { stderr = (stderr + error.message).slice(-12000); });
+  serverProcess.on("error", error => { serverProcess.spawnError = error; stderr = (stderr + error.message).slice(-12000); });
   serverProcess.on("exit", () => { serverPort = null; });
   try {
     await waitForServer(serverPort, serverProcess);
@@ -93,7 +94,7 @@ async function stopServer() {
   const child = serverProcess;
   serverProcess = null;
   serverPort = null;
-  if (!child || child.exitCode !== null) return true;
+  if (!child || child.exitCode !== null || child.signalCode !== null) return true;
   child.kill("SIGTERM");
   await Promise.race([
     new Promise(resolve => child.once("exit", resolve)),
