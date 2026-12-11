@@ -23,7 +23,7 @@ export class Wllama {
     const response = await fetch(this.baseUrl + "/tokenize", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content: String(content), add_special: false })
+      body: JSON.stringify({ content: String(content), parse_special: false })
     });
     if (!response.ok) throw new Error("Local tokenization failed (" + response.status + ").");
     const data = await response.json();
