@@ -1,6 +1,6 @@
 // Wllama-compatible adapter backed by the local llama.cpp HTTP server.
 export class Wllama {
-  constructor() { this.baseUrl = null; }
+  constructor() { this.baseUrl = null; this.apiKey = null; }
 
   setCompat() {}
 
@@ -16,6 +16,7 @@ export class Wllama {
       useGPU: config.n_gpu_layers !== 0
     });
     this.baseUrl = result.baseUrl;
+    this.apiKey = result.apiKey;
     this.backend = String(result.backend || "CPU").toLowerCase();
     this.fallbackReason = result.fallbackReason || null;
   }
@@ -24,7 +25,7 @@ export class Wllama {
     this.#assertLoaded();
     const response = await fetch(this.baseUrl + "/tokenize", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${this.apiKey}` },
       body: JSON.stringify({ content: String(content), parse_special: false })
     });
     if (!response.ok) throw new Error("Local tokenization failed (" + response.status + ").");
@@ -85,6 +86,7 @@ export class Wllama {
 
   async exit() {
     this.baseUrl = null;
+    this.apiKey = null;
     await window.fireJimmyDesktop?.stopModel();
   }
 
