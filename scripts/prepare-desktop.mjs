@@ -79,6 +79,20 @@ const wasmEnd = '  await withinDeadline(wasmPreflightPromise, "WebAssembly check
 if (!main.includes(wasmStart) || !main.includes(wasmEnd)) throw new Error("Could not locate WebAssembly preflight section.");
 main = main.replace(wasmStart, '  if (window.fireJimmyDesktop) {\n    addDiagnostic("WebAssembly preflight", "Skipped; native llama.cpp backend");\n  } else {\n' + wasmStart);
 main = main.replace(wasmEnd, wasmEnd + '\n  }');
+const modelLoaderPath = new URL("../Frontend/src/model-loader.js", import.meta.url);
+let modelLoader = await readFile(modelLoaderPath, "utf8");
+const backendReturn = 'return { engine, config, backend: gpuAttempt ? "webgpu-requested" : "cpu" };';
+if (!modelLoader.includes(backendReturn)) throw new Error("Could not locate model loader backend result.");
+modelLoader = modelLoader.replace(backendReturn, 'return { engine, config, backend: engine.backend || (gpuAttempt ? "webgpu-requested" : "cpu") };');
+await writeFile(modelLoaderPath, modelLoader);
+
+const vulkanStatus = 'modelNote.textContent = (activeRuntimeBackend === "webgpu-requested"';
+if (!main.includes(vulkanStatus)) throw new Error("Could not locate runtime status message.");
+main = main.replace(vulkanStatus, 'modelNote.textContent = (activeRuntimeBackend === "vulkan"\n      ? "Model loaded locally with the Vulkan backend selected through llama.cpp."\n      : activeRuntimeBackend === "webgpu-requested"');
+const vulkanHeader = 'setStatus(activeRuntimeBackend === "webgpu-requested"';
+if (!main.includes(vulkanHeader)) throw new Error("Could not locate runtime header status.");
+main = main.replace(vulkanHeader, 'setStatus(activeRuntimeBackend === "vulkan"\n      ? "Local model ready · Vulkan"\n      : activeRuntimeBackend === "webgpu-requested"');
+
 const wasmRequirements = `  if (typeof WebAssembly !== "object") throw new Error("WebAssembly is unavailable in this browser.");
   if (!window.JIMMY_WASM_DEFAULT || !window.JIMMY_WASM_COMPAT) {
     throw new Error("The embedded WebAssembly data URLs are missing from this package.");
