@@ -79,6 +79,33 @@ const wasmEnd = '  await withinDeadline(wasmPreflightPromise, "WebAssembly check
 if (!main.includes(wasmStart) || !main.includes(wasmEnd)) throw new Error("Could not locate WebAssembly preflight section.");
 main = main.replace(wasmStart, '  if (window.fireJimmyDesktop) {\n    addDiagnostic("WebAssembly preflight", "Skipped; native llama.cpp backend");\n  } else {\n' + wasmStart);
 main = main.replace(wasmEnd, wasmEnd + '\n  }');
+const wasmRequirements = `  if (typeof WebAssembly !== "object") throw new Error("WebAssembly is unavailable in this browser.");
+  if (!window.JIMMY_WASM_DEFAULT || !window.JIMMY_WASM_COMPAT) {
+    throw new Error("The embedded WebAssembly data URLs are missing from this package.");
+  }`;
+const nativeWasmRequirements = `  if (!window.fireJimmyDesktop) {
+    if (typeof WebAssembly !== "object") throw new Error("WebAssembly is unavailable in this browser.");
+    if (!window.JIMMY_WASM_DEFAULT || !window.JIMMY_WASM_COMPAT) {
+      throw new Error("The embedded WebAssembly data URLs are missing from this package.");
+    }
+  }`;
+if (!main.includes(wasmRequirements)) throw new Error("Could not locate WebAssembly runtime requirements.");
+main = main.replace(wasmRequirements, nativeWasmRequirements);
+
+const workerChecks = `  setLoadStage("Testing browser worker support…");
+  await withinDeadline(testBlobWorker(), "browser worker checks");
+  addDiagnostic("Blob Classic Worker test", "Passed; generic browser capability only, not an end-to-end Wllama worker test");`;
+const nativeWorkerChecks = `  if (!window.fireJimmyDesktop) {
+    setLoadStage("Testing browser worker support…");
+    await withinDeadline(testBlobWorker(), "browser worker checks");
+    addDiagnostic("Blob Classic Worker test", "Passed; generic browser capability only, not an end-to-end Wllama worker test");
+  } else {
+    addDiagnostic("Native engine", "Browser worker checks skipped");
+  }`;
+if (!main.includes(workerChecks)) throw new Error("Could not locate browser worker checks.");
+main = main.replace(workerChecks, nativeWorkerChecks);
+main = main.replace('setLoadStage("Starting model runtime…", "Starting local WebAssembly runtime…");', 'setLoadStage("Starting model runtime…", "Starting local llama.cpp runtime…");');
+
 
 await writeFile(mainPath, main);
 
