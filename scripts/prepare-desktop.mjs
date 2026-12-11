@@ -138,6 +138,7 @@ html = html.replace("Your browser controls file access; Jimmy can't open Downloa
 html = html.replace("<title>Jimmy v%APP_VERSION%</title>", "<title>FireJimmy v%APP_VERSION%</title>");
 html = html.replace("<h1>Jimmy ", "<h1>FireJimmy ");
 html = html.replace("connect-src 'self' data: blob:;", "connect-src 'self' data: blob: http://127.0.0.1:*;");
+html = html.replace("object-src 'none';", "object-src 'none'; frame-src 'none'; child-src 'none';");
 html = html.replace("Hello. I'm Jimmy.", "Hello. I'm FireJimmy.");
 html = html.replace("Build with Jimmy.", "Build with FireJimmy.");
 await writeFile(htmlPath, html);
