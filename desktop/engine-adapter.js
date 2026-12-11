@@ -28,7 +28,7 @@ export class Wllama {
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${this.apiKey}` },
       body: JSON.stringify({ content: String(content), parse_special: false })
     });
-    if (!response.ok) throw new Error("Local tokenization failed (" + response.status + ").");
+    if (!response.ok) {\n      const detail = await response.text().catch(() => "");\n      throw new Error("Local tokenization failed (" + response.status + "): " + detail.slice(0, 1200));\n    }
     const data = await response.json();
     return Array.isArray(data.tokens) ? data.tokens : [];
   }
