@@ -16,6 +16,7 @@ export class Wllama {
       useGPU: config.n_gpu_layers !== 0
     });
     this.baseUrl = result.baseUrl;
+    this.backend = String(result.backend || "CPU").toLowerCase();
   }
 
   async tokenize(content) {
