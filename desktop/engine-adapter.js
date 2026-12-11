@@ -44,7 +44,7 @@ export class Wllama {
     delete body.penalty_repeat;
     const response = await fetch(this.baseUrl + "/v1/chat/completions", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${this.apiKey}` },
       body: JSON.stringify(body),
       signal: abortSignal
     });
@@ -91,6 +91,6 @@ export class Wllama {
   }
 
   #assertLoaded() {
-    if (!this.baseUrl) throw new Error("Load a GGUF model before generating.");
+    if (!this.baseUrl || !this.apiKey) throw new Error("Load a GGUF model before generating.");
   }
 }
