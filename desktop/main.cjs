@@ -123,7 +123,7 @@ async function launchServer(binary, options, useGPU) {
     "--ubatch-size", String(options.n_ubatch),
     "--threads", String(options.n_threads),
     "--cache-type-k", "q8_0", "--cache-type-v", "q8_0",
-    "--flash-attn", "on", "--no-webui", "--cors-origins", "null", "--cors-headers", "Authorization,Content-Type", "--no-cors-credentials",
+    // The app is loaded from file:// (Origin: null). Allow CORS at the loopback server,\n    // while keeping every API route protected by the per-session bearer key.\n    // The server binds only to 127.0.0.1 and does not enable credentialed CORS.\n    "--flash-attn", "on", "--no-webui", "--cors-origins", "*", "--cors-headers", "Authorization,Content-Type", "--no-cors-credentials",
     "--n-gpu-layers", useGPU ? "999" : "0"
   ];
   if (useGPU) args.push("--device", "Vulkan0");
