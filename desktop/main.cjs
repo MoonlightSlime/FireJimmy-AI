@@ -4,6 +4,7 @@ const { createServer } = require("node:net");
 const { join, dirname, isAbsolute } = require("node:path");
 const { existsSync, statSync } = require("node:fs");
 const { pathToFileURL } = require("node:url");
+const { randomBytes } = require("node:crypto");
 const os = require("node:os");
 const { isTrustedAppNavigation, isTrustedIpcSender } = require("./security.cjs");
 
@@ -48,13 +49,13 @@ function reservePort() {
   });
 }
 
-async function waitForServer(port, child, timeoutMs = 120000) {
+async function waitForServer(port, child, apiKey, timeoutMs = 120000) {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
     if (child.spawnError) throw new Error("llama-server could not be started: " + child.spawnError.message);
     if (child.exitCode !== null || child.signalCode) throw new Error("llama-server exited before becoming ready.");
     try {
-      const response = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1500) });
+      const response = await fetch(`http://127.0.0.1:${port}/health`, { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(1500) });
       if (response.ok) return;
     } catch {}
     await new Promise(resolve => setTimeout(resolve, 500));
@@ -114,6 +115,7 @@ function validateModelOptions(options) {
 
 async function launchServer(binary, options, useGPU) {
   const port = await reservePort();
+  const apiKey = randomBytes(32).toString("hex");
   const args = [
     "--model", options.modelPath, "--host", "127.0.0.1", "--port", String(port),
     "--ctx-size", String(options.n_ctx),
@@ -121,7 +123,7 @@ async function launchServer(binary, options, useGPU) {
     "--ubatch-size", String(options.n_ubatch),
     "--threads", String(options.n_threads),
     "--cache-type-k", "q8_0", "--cache-type-v", "q8_0",
-    "--flash-attn", "on", "--no-webui", "--cors-origins", "null", "--no-cors-credentials",
+    "--flash-attn", "on", "--no-webui", "--cors-origins", "null", "--no-cors-credentials", "--api-key", apiKey,
     "--n-gpu-layers", useGPU ? "999" : "0"
   ];
   if (useGPU) args.push("--device", "Vulkan0");
@@ -139,11 +141,11 @@ async function launchServer(binary, options, useGPU) {
   child.stderr.on("data", chunk => { stderr = (stderr + chunk.toString()).slice(-12000); });
   child.on("error", error => { child.spawnError = error; stderr = (stderr + error.message).slice(-12000); });
   try {
-    await waitForServer(port, child);
-    return { child, port, backend: useGPU ? "Vulkan" : "CPU" };
+    await waitForServer(port, child, apiKey);
+    return { child, port, apiKey, backend: useGPU ? "Vulkan" : "CPU" };
   } catch (error) {
     await stopChild(child);
-    throw new Error(error.message + (stderr ? "\\n" + stderr.slice(-3000) : ""));
+    throw new Error(error.message + (stderr ? "\n" + stderr.slice(-3000) : ""));
   }
 }
 
@@ -160,7 +162,7 @@ ipcMain.handle("firejimmy:model:start", async (event, rawOptions) => {
     const result = await launchServer(binary, options, options.useGPU);
     serverProcess = result.child;
     serverPort = result.port;
-    return { baseUrl: `http://127.0.0.1:${serverPort}`, backend: result.backend };
+    return { baseUrl: `http://127.0.0.1:${serverPort}`, apiKey: result.apiKey, backend: result.backend };
   } catch (gpuError) {
     if (!options.useGPU) throw gpuError;
     const fallback = await launchServer(binary, options, false);
@@ -168,6 +170,7 @@ ipcMain.handle("firejimmy:model:start", async (event, rawOptions) => {
     serverPort = fallback.port;
     return {
       baseUrl: `http://127.0.0.1:${serverPort}`,
+      apiKey: fallback.apiKey,
       backend: "CPU",
       fallbackReason: "Vulkan initialization failed; CPU inference was started instead."
     };
