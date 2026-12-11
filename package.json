@@ -40,9 +40,9 @@
       ],
       "category": "Utility",
       "executableName": "firejimmy",
-      "desktopName": "FireJimmy",
       "syncDesktopName": true
     }
   },
-  "author": "FireJimmy contributors"
+  "author": "FireJimmy contributors",
+  "desktopName": "FireJimmy"
 }
