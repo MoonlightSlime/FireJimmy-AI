@@ -1,13 +1,17 @@
 const { app, BrowserWindow, ipcMain, shell } = require("electron");
 const { spawn } = require("node:child_process");
 const { createServer } = require("node:net");
-const { join, dirname } = require("node:path");
-const { existsSync } = require("node:fs");
+const { join, dirname, isAbsolute } = require("node:path");
+const { existsSync, statSync } = require("node:fs");
+const { pathToFileURL } = require("node:url");
 const os = require("node:os");
+const { isTrustedAppNavigation, isTrustedIpcSender } = require("./security.cjs");
 
 let mainWindow;
 let serverProcess = null;
 let serverPort = null;
+const appEntryPath = join(__dirname, "..", "Frontend", "dist", "index.html");
+const appEntryUrl = pathToFileURL(appEntryPath).href;
 
 function findServerBinary() {
   const candidates = [
@@ -24,7 +28,14 @@ function getHardwareInfo() {
     memoryBytes: os.totalmem()
   };
 }
-ipcMain.on("firejimmy:hardware:sync", event => { event.returnValue = getHardwareInfo(); });
+
+ipcMain.on("firejimmy:hardware:sync", event => {
+  if (!isTrustedIpcSender(event, mainWindow, appEntryUrl)) {
+    event.returnValue = null;
+    return;
+  }
+  event.returnValue = getHardwareInfo();
+});
 
 function reservePort() {
   return new Promise((resolve, reject) => {
@@ -51,55 +62,129 @@ async function waitForServer(port, child, timeoutMs = 120000) {
   throw new Error("The local model server did not become ready within two minutes.");
 }
 
-ipcMain.handle("firejimmy:model:start", async (_event, options) => {
-  if (serverProcess) await stopServer();
-  const binary = findServerBinary();
-  if (!binary) throw new Error("The bundled llama-server executable is missing.");
-  const modelPath = String(options?.modelPath || "");
-  if (!modelPath || !existsSync(modelPath)) throw new Error("The selected GGUF file could not be accessed.");
-  serverPort = await reservePort();
-  const args = [
-    "--model", modelPath, "--host", "127.0.0.1", "--port", String(serverPort),
-    "--ctx-size", String(Math.max(512, Number(options.n_ctx) || 4096)),
-    "--batch-size", String(Math.max(32, Number(options.n_batch) || 256)),
-    "--ubatch-size", String(Math.max(16, Number(options.n_ubatch) || 128)),
-    "--threads", String(Math.max(1, Number(options.n_threads) || 1)),
-    "--cache-type-k", "q8_0", "--cache-type-v", "q8_0",
-    "--flash-attn", "on", "--no-webui", "--cors-origins", "null", "--no-cors-credentials", "--n-gpu-layers", options.useGPU === false ? "0" : "999"
-  ];
-  if (options.useGPU !== false) args.push("--device", "Vulkan0");
-  serverProcess = spawn(binary, args, {
-    cwd: dirname(binary),
-    env: { ...process.env, GGML_BACKEND_PATH: dirname(binary), LD_LIBRARY_PATH: [dirname(binary), process.env.LD_LIBRARY_PATH].filter(Boolean).join(":") },
-    stdio: ["ignore", "pipe", "pipe"]
+function stopChild(child) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  return new Promise(resolve => {
+    const finish = () => resolve();
+    child.once("exit", finish);
+    if (child.exitCode !== null || child.signalCode !== null) return finish();
+    child.kill("SIGTERM");
+    const forceKill = setTimeout(() => {
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+      finish();
+    }, 4000);
+    forceKill.unref?.();
   });
-  let stderr = "";
-  serverProcess.stdout.on("data", () => {});
-  serverProcess.stderr.on("data", chunk => { stderr = (stderr + chunk.toString()).slice(-12000); });
-  serverProcess.on("error", error => { serverProcess.spawnError = error; stderr = (stderr + error.message).slice(-12000); });
-  serverProcess.on("exit", () => { serverPort = null; });
-  try {
-    await waitForServer(serverPort, serverProcess);
-    return { baseUrl: `http://127.0.0.1:${serverPort}`, backend: options.useGPU === false ? "CPU" : "Vulkan" };
-  } catch (error) {
-    await stopServer();
-    throw new Error(error.message + (stderr ? "\n" + stderr.slice(-3000) : ""));
-  }
-});
+}
 
-ipcMain.handle("firejimmy:model:stop", stopServer);
 async function stopServer() {
   const child = serverProcess;
   serverProcess = null;
   serverPort = null;
-  if (!child || child.exitCode !== null || child.signalCode !== null) return true;
-  child.kill("SIGTERM");
-  await Promise.race([
-    new Promise(resolve => child.once("exit", resolve)),
-    new Promise(resolve => setTimeout(resolve, 4000))
-  ]);
-  if (child.exitCode === null) child.kill("SIGKILL");
+  await stopChild(child);
   return true;
+}
+
+function validateModelOptions(options) {
+  if (!options || typeof options !== "object" || Array.isArray(options)) {
+    throw new Error("Invalid model start options.");
+  }
+  const modelPath = options.modelPath;
+  if (typeof modelPath !== "string" || !isAbsolute(modelPath) || !modelPath.toLowerCase().endsWith(".gguf")) {
+    throw new Error("Select a valid local GGUF model file.");
+  }
+  let file;
+  try { file = statSync(modelPath); } catch {
+    throw new Error("The selected GGUF file could not be accessed.");
+  }
+  if (!file.isFile()) throw new Error("The selected model path is not a regular file.");
+  const bounded = (value, fallback, min, max) => {
+    const number = Number(value);
+    return Math.min(max, Math.max(min, Number.isFinite(number) ? Math.floor(number) : fallback));
+  };
+  return {
+    modelPath,
+    n_ctx: bounded(options.n_ctx, 4096, 512, 131072),
+    n_batch: bounded(options.n_batch, 256, 32, 2048),
+    n_ubatch: bounded(options.n_ubatch, 128, 16, 512),
+    n_threads: bounded(options.n_threads, 1, 1, getHardwareInfo().cores),
+    useGPU: options.useGPU !== false
+  };
+}
+
+async function launchServer(binary, options, useGPU) {
+  const port = await reservePort();
+  const args = [
+    "--model", options.modelPath, "--host", "127.0.0.1", "--port", String(port),
+    "--ctx-size", String(options.n_ctx),
+    "--batch-size", String(options.n_batch),
+    "--ubatch-size", String(options.n_ubatch),
+    "--threads", String(options.n_threads),
+    "--cache-type-k", "q8_0", "--cache-type-v", "q8_0",
+    "--flash-attn", "on", "--no-webui", "--cors-origins", "null", "--no-cors-credentials",
+    "--n-gpu-layers", useGPU ? "999" : "0"
+  ];
+  if (useGPU) args.push("--device", "Vulkan0");
+  const child = spawn(binary, args, {
+    cwd: dirname(binary),
+    env: {
+      ...process.env,
+      GGML_BACKEND_PATH: dirname(binary),
+      LD_LIBRARY_PATH: [dirname(binary), process.env.LD_LIBRARY_PATH].filter(Boolean).join(":")
+    },
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  let stderr = "";
+  child.stdout.on("data", () => {});
+  child.stderr.on("data", chunk => { stderr = (stderr + chunk.toString()).slice(-12000); });
+  child.on("error", error => { child.spawnError = error; stderr = (stderr + error.message).slice(-12000); });
+  try {
+    await waitForServer(port, child);
+    return { child, port, backend: useGPU ? "Vulkan" : "CPU" };
+  } catch (error) {
+    await stopChild(child);
+    throw new Error(error.message + (stderr ? "\\n" + stderr.slice(-3000) : ""));
+  }
+}
+
+ipcMain.handle("firejimmy:model:start", async (event, rawOptions) => {
+  if (!isTrustedIpcSender(event, mainWindow, appEntryUrl)) {
+    throw new Error("Blocked model request from an untrusted application frame.");
+  }
+  const options = validateModelOptions(rawOptions);
+  if (serverProcess) await stopServer();
+  const binary = findServerBinary();
+  if (!binary) throw new Error("The bundled llama-server executable is missing.");
+
+  try {
+    const result = await launchServer(binary, options, options.useGPU);
+    serverProcess = result.child;
+    serverPort = result.port;
+    return { baseUrl: `http://127.0.0.1:${serverPort}`, backend: result.backend };
+  } catch (gpuError) {
+    if (!options.useGPU) throw gpuError;
+    const fallback = await launchServer(binary, options, false);
+    serverProcess = fallback.child;
+    serverPort = fallback.port;
+    return {
+      baseUrl: `http://127.0.0.1:${serverPort}`,
+      backend: "CPU",
+      fallbackReason: "Vulkan initialization failed; CPU inference was started instead."
+    };
+  }
+});
+
+ipcMain.handle("firejimmy:model:stop", async event => {
+  if (!isTrustedIpcSender(event, mainWindow, appEntryUrl)) {
+    throw new Error("Blocked model-stop request from an untrusted application frame.");
+  }
+  return stopServer();
+});
+
+function handleNavigation(event, url) {
+  if (isTrustedAppNavigation(url, appEntryUrl)) return;
+  event.preventDefault();
+  if (url.startsWith("https://")) shell.openExternal(url);
 }
 
 function createWindow() {
@@ -111,17 +196,15 @@ function createWindow() {
       contextIsolation: true, nodeIntegration: false, sandbox: true
     }
   });
-  mainWindow.loadFile(join(__dirname, "..", "Frontend", "dist", "index.html"));
-  mainWindow.webContents.on("will-navigate", (event, url) => {
-    if (url.startsWith("file://")) return;
-    event.preventDefault();
-    if (url.startsWith("https://")) shell.openExternal(url);
-  });
+  mainWindow.webContents.on("will-navigate", handleNavigation);
+  mainWindow.webContents.on("will-redirect", handleNavigation);
+  mainWindow.webContents.on("will-attach-webview", event => event.preventDefault());
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("https://")) shell.openExternal(url);
     return { action: "deny" };
   });
   mainWindow.on("closed", () => { mainWindow = null; });
+  mainWindow.loadFile(appEntryPath);
 }
 
 app.whenReady().then(() => {
