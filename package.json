@@ -16,17 +16,28 @@
   "build": {
     "appId": "org.moonlightslime.firejimmy",
     "productName": "FireJimmy",
-    "directories": { "output": "release" },
+    "directories": {
+      "output": "release"
+    },
     "files": [
       "desktop/**/*",
       "Frontend/dist/**/*",
       "package.json"
     ],
     "extraResources": [
-      { "from": "bin", "to": "engine", "filter": ["llama-server", "*.so*", "ggml-vulkan/*.spv"] }
+      {
+        "from": "bin",
+        "to": "engine",
+        "filter": [
+          "llama-server",
+          "*.so*"
+        ]
+      }
     ],
     "linux": {
-      "target": ["AppImage"],
+      "target": [
+        "AppImage"
+      ],
       "category": "Utility",
       "executableName": "firejimmy"
     }
