@@ -53,7 +53,12 @@ jobs:
         with:
           repository: MiniLightSlime/Jimmy-AI-Web
           ref: main
-          path: Frontend
+          path: JimmyWeb
+
+      - name: Prepare Jimmy frontend source
+        run: |
+          mkdir -p Frontend
+          cp -a JimmyWeb/Frontend/. Frontend/
 
       - name: Set up Node
         uses: actions/setup-node@v4
