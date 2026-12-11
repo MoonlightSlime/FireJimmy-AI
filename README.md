@@ -25,7 +25,9 @@ FireJimmy does not bundle model weights. Download a GGUF model and select it fro
 
 ## Development
 
-The desktop package uses the current `main` branch of Jimmy AI Web at build time. The desktop adapter replaces Wllama with the local llama.cpp OpenAI-compatible HTTP API. The upstream web repository is not modified by this build.
+The desktop package uses pinned source revisions for Jimmy AI Web and llama.cpp, and pinned Electron/electron-builder versions. The exact upstream commits are recorded in `.github/workflows/build-appimage.yml`; update them deliberately when refreshing upstream code. The desktop adapter replaces Wllama with the local llama.cpp OpenAI-compatible HTTP API. The upstream web repository is not modified by this build.
+
+The build workflow tests the desktop navigation/IPC trust policy, runs a real small-model CPU inference request through llama.cpp, and launches the packaged AppImage. The CPU inference test does not validate GPU acceleration on a physical AMD card. At runtime, if Vulkan initialization fails, FireJimmy retries the model on CPU and reports the active backend. Direct Electron build dependencies are pinned in `package.json`; npm's transitive dependency tree is not yet committed as a lockfile.
 
 ## License
 
