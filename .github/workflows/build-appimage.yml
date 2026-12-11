@@ -103,8 +103,8 @@ jobs:
             -H 'Access-Control-Request-Method: POST' \
             -H 'Access-Control-Request-Headers: authorization,content-type' \
             http://127.0.0.1:8088/completion)
-          printf '%s\\n' "$PREFLIGHT" | grep -qi '^access-control-allow-origin: null'
-          printf '%s\\n' "$PREFLIGHT" | grep -qi '^access-control-allow-headers:.*authorization'
+          printf '%s\n' "$PREFLIGHT" | grep -qi '^access-control-allow-origin: null'
+          printf '%s\n' "$PREFLIGHT" | grep -qi '^access-control-allow-headers:.*authorization'
           UNAUTH_STATUS=$(curl --silent --output /dev/null --write-out "%{http_code}" --request POST \
             -H 'Content-Type: application/json' \
             -d '{"prompt":"2 + 2 =","n_predict":8,"temperature":0}' \
