@@ -6,3 +6,4 @@ dist/
 *.AppImage
 *.log
 .DS_Store
+JimmyWeb/
