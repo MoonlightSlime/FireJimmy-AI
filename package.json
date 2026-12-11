@@ -10,8 +10,8 @@
     "dist": "npm run prepare:frontend && npm run build:frontend && electron-builder --linux AppImage --publish never"
   },
   "devDependencies": {
-    "electron": "latest",
-    "electron-builder": "latest"
+    "electron": "45.7.0",
+    "electron-builder": "26.18.1"
   },
   "build": {
     "appId": "org.moonlightslime.firejimmy",
