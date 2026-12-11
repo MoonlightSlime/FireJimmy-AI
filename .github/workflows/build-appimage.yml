@@ -98,7 +98,10 @@ jobs:
             if ! kill -0 "$SERVER_PID" 2>/dev/null; then cat /tmp/firejimmy-inference.log; exit 1; fi
             sleep 1
           done
-          UNAUTH_STATUS=$(curl --silent --output /dev/null --write-out "%{http_code}" http://127.0.0.1:8088/completion)
+          UNAUTH_STATUS=$(curl --silent --output /dev/null --write-out "%{http_code}" --request POST \
+            -H 'Content-Type: application/json' \
+            -d '{"prompt":"2 + 2 =","n_predict":8,"temperature":0}' \
+            http://127.0.0.1:8088/completion)
           test "$UNAUTH_STATUS" = "401"
           curl --fail --silent --show-error http://127.0.0.1:8088/completion \
             -H "Authorization: Bearer firejimmy-ci-test-key" \
