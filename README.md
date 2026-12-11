@@ -17,7 +17,7 @@ chmod +x FireJimmy-*.AppImage
 ./FireJimmy-*.AppImage
 ```
 
-The AppImage contains FireJimmy, Electron, and a Vulkan-enabled llama.cpp server. It does not bundle AMD's system GPU driver or Vulkan ICD. Install the Vulkan runtime and a compatible GPU driver on the host system to use GPU acceleration; CPU inference remains available.
+The AppImage contains FireJimmy, Electron, and a Vulkan-enabled llama.cpp server. It does not bundle AMD's system GPU driver or Vulkan ICD. Install the Vulkan runtime and a compatible GPU driver on the host system to use GPU acceleration; CPU inference remains available. The current build targets 64-bit x86 Linux. AppImage's FUSE runtime may also require `libfuse2` on Debian; if it will not launch, install it with `sudo apt install libfuse2` (package naming may differ on newer Debian releases).
 
 ## Models
 
