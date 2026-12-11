@@ -90,7 +90,7 @@ jobs:
           MODEL=/tmp/firejimmy-smoke-model.gguf
           curl --fail --location --retry 3 --output "$MODEL" \
             https://github.com/MiniLightSlime/Jimmy-AI-Web/releases/download/jimmy-models-v1/LFM2.5-350M-QAD-Q4_0.gguf
-          bin/llama-server --model "$MODEL" --host 127.0.0.1 --port 8088 --ctx-size 512 --n-gpu-layers 0 --no-webui --api-key firejimmy-ci-test-key > /tmp/firejimmy-inference.log 2>&1 &
+          bin/llama-server --model "$MODEL" --host 127.0.0.1 --port 8088 --ctx-size 512 --n-gpu-layers 0 --no-webui --api-key firejimmy-ci-test-key --cors-origins null --cors-headers Authorization,Content-Type --no-cors-credentials > /tmp/firejimmy-inference.log 2>&1 &
           SERVER_PID=$!
           trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 120); do
@@ -98,6 +98,13 @@ jobs:
             if ! kill -0 "$SERVER_PID" 2>/dev/null; then cat /tmp/firejimmy-inference.log; exit 1; fi
             sleep 1
           done
+          PREFLIGHT=$(curl --silent --dump-header - --output /dev/null --request OPTIONS \
+            -H 'Origin: null' \
+            -H 'Access-Control-Request-Method: POST' \
+            -H 'Access-Control-Request-Headers: authorization,content-type' \
+            http://127.0.0.1:8088/completion)
+          printf '%s\\n' "$PREFLIGHT" | grep -qi '^access-control-allow-origin: null'
+          printf '%s\\n' "$PREFLIGHT" | grep -qi '^access-control-allow-headers:.*authorization'
           UNAUTH_STATUS=$(curl --silent --output /dev/null --write-out "%{http_code}" --request POST \
             -H 'Content-Type: application/json' \
             -d '{"prompt":"2 + 2 =","n_predict":8,"temperature":0}' \
