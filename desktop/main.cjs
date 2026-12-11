@@ -114,6 +114,11 @@ function createWindow() {
     }
   });
   mainWindow.loadFile(join(__dirname, "..", "Frontend", "dist", "index.html"));
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    if (url.startsWith("file://")) return;
+    event.preventDefault();
+    if (url.startsWith("https://")) shell.openExternal(url);
+  });
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("https://")) shell.openExternal(url);
     return { action: "deny" };
