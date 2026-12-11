@@ -17,6 +17,7 @@ export class Wllama {
     });
     this.baseUrl = result.baseUrl;
     this.backend = String(result.backend || "CPU").toLowerCase();
+    this.fallbackReason = result.fallbackReason || null;
   }
 
   async tokenize(content) {
