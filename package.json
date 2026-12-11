@@ -7,7 +7,7 @@
   "scripts": {
     "prepare:frontend": "node scripts/prepare-desktop.mjs",
     "build:frontend": "npm --prefix Frontend ci && npm --prefix Frontend run patch:wllama-worker && npm --prefix Frontend run prepare:runtime && npm --prefix Frontend test && JIMMY_APP_VERSION=0.1.0 npm --prefix Frontend run build",
-    "dist": "npm run prepare:frontend && npm run build:frontend && electron-builder --linux AppImage"
+    "dist": "npm run prepare:frontend && npm run build:frontend && electron-builder --linux AppImage --publish never"
   },
   "devDependencies": {
     "electron": "latest",
@@ -39,7 +39,10 @@
         "AppImage"
       ],
       "category": "Utility",
-      "executableName": "firejimmy"
+      "executableName": "firejimmy",
+      "desktopName": "FireJimmy",
+      "syncDesktopName": true
     }
-  }
+  },
+  "author": "FireJimmy contributors"
 }
